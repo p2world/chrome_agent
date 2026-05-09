@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { BrowserState, RoundMessage } from './types.js';
+import type { BrowserState, RoundMessage } from './types';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 

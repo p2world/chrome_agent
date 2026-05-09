@@ -1,12 +1,12 @@
-#!/usr/bin/env node
 import 'dotenv/config'
-import { connectFirstTab } from './browser.js';
-import { intEnv, PROMPT_FILE, ROOT, TARGET_FILE } from './config.js';
-import { ResponsesAgent } from './llm.js';
-import { PromptReader } from './prompt_reader.js';
-import { buildRoundMessage, readSystemPrompt } from './prompts.js';
-import { RoundLogger, captureState, makeRunDir } from './round_manage.js';
-import { applyRoundNavigation } from './tool/navigate.js';
+import { connectFirstTab } from './browser';
+import { intEnv, PROMPT_FILE, ROOT, TARGET_FILE } from './config';
+import { ResponsesAgent } from './llm';
+import { PromptReader } from './prompt_reader';
+import { buildRoundMessage, readSystemPrompt } from './prompts';
+import { RoundLogger, captureState, makeRunDir } from './round_manage';
+import { applyRoundNavigation } from './tool/navigate';
+import type { Logger } from './types';
 
 function appendInstruction(current: string, next: string): string {
   if (!next) return current;
@@ -29,9 +29,15 @@ async function main(): Promise<void> {
   const { browser, page } = await connectFirstTab();
   const runDir = await makeRunDir(ROOT);
   const systemPrompt = readSystemPrompt();
+  const noopLogger: Logger = { write: async () => {} };
+  let activeLogger = noopLogger;
+  const loggerProxy: Logger = {
+    write: (obj) => activeLogger.write(obj),
+  };
   const llm = new ResponsesAgent({
     systemPrompt,
-    logger: { write: async () => {} },
+    model: process.env.OPENAI_MODEL || 'gpt-5.4-mini',
+    logger: loggerProxy,
     readUserPrompt: () => promptReader.readUntilText({
       emptyMessage: 'prompt.txt 为空。写入回复后按回车。\n',
     }),
@@ -46,7 +52,7 @@ async function main(): Promise<void> {
     while (true) {
       const { state, screenshotPath } = await captureState(page, runDir, roundNo);
       const logger = new RoundLogger(runDir, roundNo);
-      llm.logger = logger;
+      activeLogger = logger;
 
       // await logger.write({ kind: 'round_start', roundNo, state, userGoal, maxTurns, maxActions });
       const initialMessage = buildRoundMessage({
@@ -59,7 +65,9 @@ async function main(): Promise<void> {
 
       const result = await llm.runRound({ page, initialMessage, maxTurns, maxActions });
       await logger.write({ kind: 'round_finish', result });
-
+      // console.debug('round end', result)
+      // console.debug('--------')
+      console.log(result.summary, result.nextUrl || '')
       if (result.summary) summaries.push(result.summary);
       if (result.allFinished) {
         process.stdout.write(`任务完成。日志目录: ${runDir}\n`);

@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Page } from 'puppeteer-core';
-import type { BrowserState, JsonObject } from './types.js';
+import type { BrowserState, JsonObject } from './types';
 
 function timestamp(): string {
   const d = new Date();

@@ -1,5 +1,5 @@
 import type { Page, KeyInput } from 'puppeteer-core';
-import type { ToolDefinition, ToolResult } from '../types.js';
+import type { ToolDefinition, ToolResult } from '../types';
 
 type KeyArgs = {
   key: KeyInput;

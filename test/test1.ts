@@ -4,8 +4,11 @@ import { executeActionTool } from "../src/tool/index.js";
 const { browser, page } = await connectFirstTab()
 
 console.log(
-  await executeActionTool(page, 'click', JSON.parse("{\"x\":143,\"y\":500}")),
-  await executeActionTool(page, 'typeText', JSON.parse("{\"text\":\"aaa\"}")),
+  await executeActionTool(page, 'click', {x:100, y:300, count:3}),
+  await executeActionTool(page, 'typeText', {
+    text: 'b',
+    isFill: true
+  }),
 )
 
 browser.disconnect()

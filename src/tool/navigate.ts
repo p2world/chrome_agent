@@ -1,5 +1,5 @@
 import type { Page } from 'puppeteer-core';
-import type { RoundResult } from '../types.js';
+import type { RoundResult } from '../types';
 
 export async function applyRoundNavigation(page: Page, roundResult: RoundResult): Promise<void> {
   if (roundResult.nextUrl) {

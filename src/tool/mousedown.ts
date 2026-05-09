@@ -1,5 +1,5 @@
 import type { MouseButton, Page } from 'puppeteer-core';
-import type { ToolDefinition, ToolResult } from '../types.js';
+import type { ToolDefinition, ToolResult } from '../types';
 
 type MouseButtonArgs = {
   isRight?: boolean;

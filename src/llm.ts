@@ -1,18 +1,64 @@
 import OpenAI from 'openai';
+import type { Page } from 'puppeteer-core';
+import type {
+  FunctionTool,
+  Response,
+  ResponseFunctionToolCall,
+  ResponseInputItem,
+} from 'openai/resources/responses/responses';
 
-import { userMessage } from './prompts.js';
-import { executeActionTool, toolDefinitions } from './tool/index.js';
+import { userMessage } from './prompts';
+import { executeActionTool, toolDefinitions } from './tool';
+import type { JsonObject, Logger, RoundResult, ToolResult } from './types';
 
-function parseArguments(call) {
+type ParsedArguments = JsonObject & {
+  _parseError?: string;
+  raw?: string;
+  question?: unknown;
+};
+
+type ResponsesAgentOptions = {
+  systemPrompt: string;
+  model?: string;
+  logger: Logger;
+  readUserPrompt: () => Promise<string>;
+};
+
+type RunRoundOptions = {
+  page: Page;
+  initialMessage: ResponseInputItem;
+  maxTurns: number;
+  maxActions: number;
+};
+
+type AskUserCall = {
+  call: ResponseFunctionToolCall;
+  args: ParsedArguments;
+};
+
+const responseTools: FunctionTool[] = toolDefinitions.map((tool) => ({
+  ...tool,
+  parameters: tool.parameters as Record<string, unknown>,
+}));
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function parseArguments(call: ResponseFunctionToolCall): ParsedArguments {
   if (!call.arguments) return {};
   try {
-    return JSON.parse(call.arguments);
+    const parsed: unknown = JSON.parse(call.arguments);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed;
+    }
+    return { _parseError: '工具参数必须是 JSON object。', raw: call.arguments };
   } catch (error) {
-    return { _parseError: error.message, raw: call.arguments };
+    return { _parseError: errorMessage(error), raw: call.arguments };
   }
 }
 
-function outputItem(callId, output) {
+function outputItem(callId: string, output: string | ToolResult | ParsedArguments): ResponseInputItem {
   return {
     type: 'function_call_output',
     call_id: callId,
@@ -20,9 +66,9 @@ function outputItem(callId, output) {
   };
 }
 
-function extractText(response) {
+function extractText(response: Response): string {
   if (response.output_text) return response.output_text;
-  const parts = [];
+  const parts: string[] = [];
   for (const item of response.output || []) {
     if (item.type !== 'message') continue;
     for (const content of item.content || []) {
@@ -32,8 +78,28 @@ function extractText(response) {
   return parts.join('\n');
 }
 
+function loggableItem(item: ResponseInputItem): JsonObject {
+  if ('role' in item && item.role === 'user' && Array.isArray(item.content)) {
+    return {
+      ...item,
+      content: item.content.filter((content) => content.type === 'input_text'),
+    };
+  }
+  return item as JsonObject;
+}
+
+function responseOutputAsInputItems(response: Response): ResponseInputItem[] {
+  return response.output as unknown as ResponseInputItem[];
+}
+
 export class ResponsesAgent {
-  constructor({ systemPrompt, model, logger, readUserPrompt }) {
+  private readonly client: OpenAI;
+  private readonly systemPrompt: string;
+  private readonly model: string;
+  public logger: Logger;
+  private readonly readUserPrompt: () => Promise<string>;
+
+  constructor({ systemPrompt, model, logger, readUserPrompt }: ResponsesAgentOptions) {
     this.client = new OpenAI({
       baseURL: process.env.OPENAI_API_BASE || undefined,
     });
@@ -43,21 +109,14 @@ export class ResponsesAgent {
     this.readUserPrompt = readUserPrompt;
   }
 
-  async runRound({ page, initialMessage, maxTurns, maxActions }) {
+  async runRound({ page, initialMessage, maxTurns, maxActions }: RunRoundOptions): Promise<RoundResult> {
     let turns = 0;
     let actions = 0;
-    const roundInput = [];
-    const pushRoundInput = (...arr) => {
-      roundInput.push(...arr)
-      for (let it of arr) {
-        if (it.role === 'user' && Array.isArray(it.content)) {
-          it = {
-            role: 'user',
-            content: it.content.filter(it => it.type === 'input_text')
-          }
-        }
-        
-        this.logger.write(it)
+    const roundInput: ResponseInputItem[] = [];
+    const pushRoundInput = (...items: ResponseInputItem[]): void => {
+      roundInput.push(...items)
+      for (const item of items) {
+        this.logger.write(loggableItem(item))
       }
     }
     pushRoundInput(initialMessage)
@@ -76,18 +135,18 @@ export class ResponsesAgent {
         model: this.model,
         instructions: this.systemPrompt,
         input: roundInput,
-        tools: toolDefinitions,
+        tools: responseTools,
         truncation: 'auto',
         reasoning: {
           effort: 'low'
         }
       });
       turns += 1;
-      pushRoundInput(...(response.output || []));
+      pushRoundInput(...responseOutputAsInputItems(response));
 
-      const calls = (response.output || []).filter((item) => item.type === 'function_call');
+      const calls = (response.output || []).filter((item): item is ResponseFunctionToolCall => item.type === 'function_call');
       if (calls.length === 0) {
-        const res = {
+        const res: RoundResult = {
           summary: extractText(response) || '模型没有调用工具，结束当前轮。',
           allFinished: false,
           waitType: 'time',
@@ -97,9 +156,9 @@ export class ResponsesAgent {
         return res;
       }
 
-      const resultItems = [];
+      const resultItems: ResponseInputItem[] = [];
       let userTextToAppend = '';
-      const askUserCalls = [];
+      const askUserCalls: AskUserCall[] = [];
 
       for (const call of calls) {
         const args = parseArguments(call);
@@ -110,7 +169,7 @@ export class ResponsesAgent {
         }
 
         if (call.name === 'finish_round') {
-          return args;
+          return args as RoundResult;
         }
 
         // if (call.name === 'ask_user') {
@@ -133,7 +192,7 @@ export class ResponsesAgent {
 
       if (askUserCalls.length) {
         const questions = askUserCalls
-          .map(({ args }) => args.question)
+          .map(({ args }) => typeof args.question === 'string' ? args.question : '')
           .filter(Boolean)
           .join('\n');
         process.stdout.write(questions ? `\n${questions}\n` : '\n等待用户输入。\n');
@@ -158,11 +217,13 @@ export class ResponsesAgent {
     }
   }
 
-  async executeAction(page, name, args) {
+  async executeAction(page: Page, name: string, args: JsonObject): Promise<ToolResult> {
     try {
-      return await executeActionTool(page, name, args);
+      const result = await executeActionTool(page, name, args);
+      // console.debug('call', name, args)
+      return result
     } catch (error) {
-      return { ok: false, error: error.message };
+      return { ok: false, error: errorMessage(error) };
     }
   }
 }
