@@ -1,7 +1,7 @@
 import OpenAI from 'openai';
 
 import { userMessage } from './prompts.js';
-import { actionToolNames, executeActionTool, toolDefinitions } from './tool/index.js';
+import { executeActionTool, toolDefinitions } from './tool/index.js';
 
 function parseArguments(call) {
   if (!call.arguments) return {};
