@@ -9,11 +9,11 @@ export const definition: ToolDefinition = {
   type: 'function',
   name: 'mouseup',
   description: '释放鼠标按钮',
-  strict: true,
+  strict: false,
   parameters: {
     type: 'object',
     properties: {
-      // isRight: { type: 'boolean' },
+      isRight: { type: 'boolean' },
     },
     required: [],
     additionalProperties: false,
@@ -21,7 +21,7 @@ export const definition: ToolDefinition = {
 };
 
 export async function execute(page: Page, args: MouseButtonArgs): Promise<ToolResult> {
-  const button = args.isRight ? 'right' : 'left';
-  await page.mouse.up({ button: button as MouseButton });
-  return { ok: true, isRight: Boolean(args.isRight), button };
+  const button: MouseButton = args.isRight ? 'right' : 'left';
+  await page.mouse.up({ button });
+  return { ok: true, isRight: Boolean(args.isRight) };
 }

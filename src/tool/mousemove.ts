@@ -9,7 +9,7 @@ type MouseMoveArgs = {
 export const definition: ToolDefinition = {
   type: 'function',
   name: 'mousemove',
-  description: '按截图坐标移动鼠标到当前页面的指定位置。',
+  description: '',
   strict: true,
   parameters: {
     type: 'object',

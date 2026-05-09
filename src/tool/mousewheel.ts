@@ -10,14 +10,14 @@ export const definition: ToolDefinition = {
   type: 'function',
   name: 'mousewheel',
   description: '',
-  strict: true,
+  strict: false,
   parameters: {
     type: 'object',
     properties: {
       dy: { type: 'number' },
       dx: { type: 'number' },
     },
-    required: ['dx', 'dy'],
+    required: [],
     additionalProperties: false,
   },
 };

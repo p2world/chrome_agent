@@ -11,8 +11,8 @@ type ClickArgs = {
 export const definition: ToolDefinition = {
   type: 'function',
   name: 'click',
-  description: '按截图坐标点击当前页面。count：1单击 2双击 3输入框全选',
-  strict: true,
+  description: '按截图坐标点击当前页面。count：1单击(默认) 2双击 3输入框全选',
+  strict: false,
   parameters: {
     type: 'object',
     properties: {
@@ -20,7 +20,7 @@ export const definition: ToolDefinition = {
       y: { type: 'number' },
       count: { type: 'number' },
     },
-    required: ['x', 'y', 'count'],
+    required: ['x', 'y'],
     additionalProperties: false,
   },
 };
