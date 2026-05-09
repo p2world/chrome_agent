@@ -1,4 +1,6 @@
-export const definition = {
+import type { ToolDefinition } from '../types.js';
+
+export const definition: ToolDefinition = {
   type: 'function',
   name: 'finish_round',
   description: '结束当前轮。需要新页面状态、跳转、等待、任务完成或达到限制时调用。',

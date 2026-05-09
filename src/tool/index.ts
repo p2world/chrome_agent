@@ -7,8 +7,10 @@ import * as mousemoveTool from './mousemove.js';
 import * as mouseupTool from './mouseup.js';
 import * as mousewheelTool from './mousewheel.js';
 import * as typeTextTool from './type_text.js';
+import type { Page } from 'puppeteer-core';
+import type { JsonObject, ToolDefinition, ToolExecute, ToolModule, ToolResult } from '../types.js';
 
-const tools = [
+const tools: ToolModule<any>[] = [
   clickTool,
   mousemoveTool,
   mousedownTool,
@@ -18,18 +20,21 @@ const tools = [
   keyTool,
   // askUserTool,
   finishRoundTool,
-]
-const toolRecords = tools.reduce((obj, tool) => {
-  obj[tool.definition.name] = tool.execute
+];
+
+const toolRecords = tools.reduce<Record<string, ToolExecute<any>>>((obj, tool) => {
+  if (tool.execute) {
+    obj[tool.definition.name] = tool.execute;
+  }
   return obj
 }, {})
 
-export const toolDefinitions = tools.map(tool => ({ ...tool.definition }))
+export const toolDefinitions: ToolDefinition[] = tools.map(tool => ({ ...tool.definition }))
 
 console.log(toolDefinitions)
 
 
-export function executeActionTool(page, name, args) {
+export function executeActionTool(page: Page, name: string, args: JsonObject): Promise<ToolResult> | ToolResult {
   const tool = toolRecords[name]
   if (tool) {
     return tool(page, args)

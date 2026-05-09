@@ -1,8 +1,21 @@
 import fs from 'node:fs/promises';
 import readline from 'node:readline';
 
+type PromptReaderOptions = {
+  clearAfterRead?: boolean;
+};
+
+type ReadUntilTextOptions = {
+  readBeforeWait?: boolean;
+  emptyMessage?: string;
+};
+
 export class PromptReader {
-  constructor(promptFile, { clearAfterRead = true } = {}) {
+  private promptFile: string;
+  private clearAfterRead: boolean;
+  private rl: readline.Interface;
+
+  constructor(promptFile: string, { clearAfterRead = true }: PromptReaderOptions = {}) {
     this.promptFile = promptFile;
     this.clearAfterRead = clearAfterRead;
     this.rl = readline.createInterface({
@@ -12,7 +25,7 @@ export class PromptReader {
     });
   }
 
-  async ensureFile() {
+  async ensureFile(): Promise<void> {
     try {
       await fs.access(this.promptFile);
     } catch {
@@ -20,13 +33,13 @@ export class PromptReader {
     }
   }
 
-  waitForEnter() {
-    return new Promise((resolve) => {
+  waitForEnter(): Promise<void> {
+    return new Promise<void>((resolve) => {
       this.rl.question('', () => resolve());
     });
   }
 
-  async read() {
+  async read(): Promise<string> {
     await this.ensureFile();
     const text = await fs.readFile(this.promptFile, 'utf8');
     if (this.clearAfterRead) {
@@ -35,11 +48,14 @@ export class PromptReader {
     return text.trim();
   }
 
-  async readAndClear() {
+  async readAndClear(): Promise<string> {
     return this.read();
   }
 
-  async readUntilText({ readBeforeWait = false, emptyMessage } = {}) {
+  async readUntilText({
+    readBeforeWait = false,
+    emptyMessage,
+  }: ReadUntilTextOptions = {}): Promise<string> {
     if (readBeforeWait) {
       const text = await this.read();
       if (text) return text;
@@ -54,7 +70,7 @@ export class PromptReader {
     }
   }
 
-  close() {
+  close(): void {
     this.rl.close();
   }
 }

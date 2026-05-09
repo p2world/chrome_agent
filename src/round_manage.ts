@@ -1,9 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import type { Page } from 'puppeteer-core';
+import type { BrowserState, JsonObject } from './types.js';
 
-function timestamp() {
+function timestamp(): string {
   const d = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
+  const pad = (n: number) => String(n).padStart(2, '0');
   return [
     d.getFullYear(),
     pad(d.getMonth() + 1),
@@ -15,13 +17,17 @@ function timestamp() {
   ].join('');
 }
 
-export async function makeRunDir(rootDir) {
+export async function makeRunDir(rootDir: string): Promise<string> {
   const dir = path.join(rootDir, 'log', timestamp());
   await fs.mkdir(dir, { recursive: true });
   return dir;
 }
 
-export async function captureState(page, runDir, roundNo) {
+export async function captureState(
+  page: Page,
+  runDir: string,
+  roundNo: number,
+): Promise<{ state: BrowserState; screenshotPath: string }> {
   const screenshotPath = path.join(runDir, `${roundNo}.jpeg`);
   await page.screenshot({ path: screenshotPath, type: 'jpeg', quality: 80, fullPage: false });
   const state = await page.evaluate(() => ({
@@ -38,11 +44,13 @@ export async function captureState(page, runDir, roundNo) {
 }
 
 export class RoundLogger {
-  constructor(runDir, roundNo) {
+  private filePath: string;
+
+  constructor(runDir: string, roundNo: number) {
     this.filePath = path.join(runDir, `${roundNo}.jsonl`);
   }
 
-  async write(obj) {
+  async write(obj: JsonObject): Promise<void> {
     const line = JSON.stringify({ time: new Date().toISOString(), ...obj }) + '\n';
     await fs.appendFile(this.filePath, line);
   }

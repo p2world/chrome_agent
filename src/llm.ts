@@ -56,7 +56,7 @@ export class ResponsesAgent {
             content: it.content.filter(it => it.type === 'input_text')
           }
         }
-        console.log(JSON.stringify(it, null, 2))
+        
         this.logger.write(it)
       }
     }
