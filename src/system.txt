@@ -4,6 +4,6 @@
 - 任务完成时调用 finish_round，并设置 allFinished=true。
 
 每轮结束时:
-- summary 写本轮想保留到全局上下文的关键信息，精炼。
+- summary 写本轮想保留到全局上下文的关键信息，精炼, 中文。
 - 如果需要下一轮打开 URL，把 URL 写到 nextUrl。
 - 如果需要下一轮前等待，设置 waitType 和 waitParam。

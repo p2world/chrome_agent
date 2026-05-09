@@ -17,10 +17,11 @@ function appendInstruction(current: string, next: string): string {
 async function main(): Promise<void> {
   const targetReader = new PromptReader(TARGET_FILE, { clearAfterRead: false });
   await targetReader.ensureFile();
-  let userGoal = await targetReader.readUntilText({
-    readBeforeWait: true,
-    emptyMessage: 'target.txt 为空。写入目标后按回车开始。\n',
-  });
+  // let userGoal = await targetReader.readUntilText({
+  //   readBeforeWait: true,
+  //   emptyMessage: 'target.txt 为空。写入目标后按回车开始。\n',
+  // });
+  let userGoal = process.argv[2]
   targetReader.close();
 
   const promptReader = new PromptReader(PROMPT_FILE);

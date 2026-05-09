@@ -1,15 +1,17 @@
 import OpenAI from 'openai';
 import type { Page } from 'puppeteer-core';
 import type {
-  FunctionTool,
-  Response,
-  ResponseFunctionToolCall,
-  ResponseInputItem,
-} from 'openai/resources/responses/responses';
+  ChatCompletion,
+  ChatCompletionAssistantMessageParam,
+  ChatCompletionMessageFunctionToolCall,
+  ChatCompletionMessageParam,
+  ChatCompletionTool,
+  ChatCompletionUserMessageParam,
+} from 'openai/resources/chat/completions';
 
 import { userMessage } from './prompts';
 import { executeActionTool, toolDefinitions } from './tool';
-import type { JsonObject, Logger, RoundResult, ToolResult } from './types';
+import type { JsonObject, Logger, RoundMessage, RoundResult, ToolResult } from './types';
 
 type ParsedArguments = JsonObject & {
   _parseError?: string;
@@ -26,70 +28,91 @@ type ResponsesAgentOptions = {
 
 type RunRoundOptions = {
   page: Page;
-  initialMessage: ResponseInputItem;
+  initialMessage: RoundMessage;
   maxTurns: number;
   maxActions: number;
 };
 
 type AskUserCall = {
-  call: ResponseFunctionToolCall;
+  call: ChatCompletionMessageFunctionToolCall;
   args: ParsedArguments;
 };
 
-const responseTools: FunctionTool[] = toolDefinitions.map((tool) => ({
-  ...tool,
-  parameters: tool.parameters as Record<string, unknown>,
+const completionTools: ChatCompletionTool[] = toolDefinitions.map((tool) => ({
+  type: 'function',
+  function: {
+    name: tool.name,
+    description: tool.description,
+    parameters: tool.parameters as Record<string, unknown>,
+    strict: tool.strict,
+  },
 }));
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function parseArguments(call: ResponseFunctionToolCall): ParsedArguments {
-  if (!call.arguments) return {};
+function parseArguments(call: ChatCompletionMessageFunctionToolCall): ParsedArguments {
+  if (!call.function.arguments) return {};
   try {
-    const parsed: unknown = JSON.parse(call.arguments);
+    const parsed: unknown = JSON.parse(call.function.arguments);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       return parsed;
     }
-    return { _parseError: '工具参数必须是 JSON object。', raw: call.arguments };
+    return { _parseError: '工具参数必须是 JSON object。', raw: call.function.arguments };
   } catch (error) {
-    return { _parseError: errorMessage(error), raw: call.arguments };
+    return { _parseError: errorMessage(error), raw: call.function.arguments };
   }
 }
 
-function outputItem(callId: string, output: string | ToolResult | ParsedArguments): ResponseInputItem {
+function outputMessage(callId: string, output: string | ToolResult | ParsedArguments): ChatCompletionMessageParam {
   return {
-    type: 'function_call_output',
-    call_id: callId,
-    output: typeof output === 'string' ? output : JSON.stringify(output),
+    role: 'tool',
+    tool_call_id: callId,
+    content: typeof output === 'string' ? output : JSON.stringify(output),
   };
 }
 
-function extractText(response: Response): string {
-  if (response.output_text) return response.output_text;
-  const parts: string[] = [];
-  for (const item of response.output || []) {
-    if (item.type !== 'message') continue;
-    for (const content of item.content || []) {
-      if (content.type === 'output_text') parts.push(content.text);
-    }
-  }
-  return parts.join('\n');
+function extractText(completion: ChatCompletion): string {
+  const message = completion.choices[0]?.message;
+  return message?.content || message?.refusal || '';
 }
 
-function loggableItem(item: ResponseInputItem): JsonObject {
-  if ('role' in item && item.role === 'user' && Array.isArray(item.content)) {
+function loggableMessage(message: ChatCompletionMessageParam): JsonObject {
+  if (message.role === 'user' && Array.isArray(message.content)) {
     return {
-      ...item,
-      content: item.content.filter((content) => content.type === 'input_text'),
+      ...message,
+      content: message.content.filter((content) => content.type === 'text'),
     };
   }
-  return item as JsonObject;
+  return message as JsonObject;
 }
 
-function responseOutputAsInputItems(response: Response): ResponseInputItem[] {
-  return response.output as unknown as ResponseInputItem[];
+function roundMessageToCompletionMessage(message: RoundMessage): ChatCompletionUserMessageParam {
+  return {
+    role: 'user',
+    content: message.content.map((content) => {
+      if (content.type === 'input_text') {
+        return { type: 'text', text: content.text };
+      }
+      return {
+        type: 'image_url',
+        image_url: {
+          url: content.image_url,
+          detail: content.detail,
+        },
+      };
+    }),
+  };
+}
+
+function completionAssistantMessage(completion: ChatCompletion): ChatCompletionAssistantMessageParam {
+  const message = completion.choices[0]?.message;
+  return {
+    role: 'assistant',
+    content: message?.content || null,
+    tool_calls: message?.tool_calls,
+  };
 }
 
 export class ResponsesAgent {
@@ -112,14 +135,16 @@ export class ResponsesAgent {
   async runRound({ page, initialMessage, maxTurns, maxActions }: RunRoundOptions): Promise<RoundResult> {
     let turns = 0;
     let actions = 0;
-    const roundInput: ResponseInputItem[] = [];
-    const pushRoundInput = (...items: ResponseInputItem[]): void => {
-      roundInput.push(...items)
+    const messages: ChatCompletionMessageParam[] = [
+      { role: 'system', content: this.systemPrompt },
+    ];
+    const pushMessages = (...items: ChatCompletionMessageParam[]): void => {
+      messages.push(...items)
       for (const item of items) {
-        this.logger.write(loggableItem(item))
+        this.logger.write(loggableMessage(item))
       }
     }
-    pushRoundInput(initialMessage)
+    pushMessages(roundMessageToCompletionMessage(initialMessage))
 
     while (true) {
       if (turns >= maxTurns) {
@@ -131,23 +156,20 @@ export class ResponsesAgent {
         };
       }
 
-      const response = await this.client.responses.create({
+      const completion = await this.client.chat.completions.create({
         model: this.model,
-        instructions: this.systemPrompt,
-        input: roundInput,
-        tools: responseTools,
-        truncation: 'auto',
-        reasoning: {
-          effort: 'low'
-        }
+        messages,
+        tools: completionTools,
+        reasoning_effort: 'low',
       });
       turns += 1;
-      pushRoundInput(...responseOutputAsInputItems(response));
+      pushMessages(completionAssistantMessage(completion));
 
-      const calls = (response.output || []).filter((item): item is ResponseFunctionToolCall => item.type === 'function_call');
+      const calls = (completion.choices[0]?.message.tool_calls || [])
+        .filter((item): item is ChatCompletionMessageFunctionToolCall => item.type === 'function');
       if (calls.length === 0) {
         const res: RoundResult = {
-          summary: extractText(response) || '模型没有调用工具，结束当前轮。',
+          summary: extractText(completion) || '模型没有调用工具，结束当前轮。',
           allFinished: false,
           waitType: 'time',
           waitParam: 1000,
@@ -156,7 +178,7 @@ export class ResponsesAgent {
         return res;
       }
 
-      const resultItems: ResponseInputItem[] = [];
+      const resultItems: ChatCompletionMessageParam[] = [];
       let userTextToAppend = '';
       const askUserCalls: AskUserCall[] = [];
 
@@ -164,11 +186,13 @@ export class ResponsesAgent {
         const args = parseArguments(call);
 
         if (args._parseError) {
-          resultItems.push(outputItem(call.call_id, { ok: false, error: args }));
+          resultItems.push(outputMessage(call.id, { ok: false, error: args }));
           continue;
         }
 
-        if (call.name === 'finish_round') {
+        const toolName = call.function.name;
+
+        if (toolName === 'finish_round') {
           return args as RoundResult;
         }
 
@@ -185,9 +209,9 @@ export class ResponsesAgent {
         //   continue;
         // }
 
-        const output = await this.executeAction(page, call.name, args);
+        const output = await this.executeAction(page, toolName, args);
         actions += 1;
-        resultItems.push(outputItem(call.call_id, output));
+        resultItems.push(outputMessage(call.id, output));
       }
 
       if (askUserCalls.length) {
@@ -198,7 +222,7 @@ export class ResponsesAgent {
         process.stdout.write(questions ? `\n${questions}\n` : '\n等待用户输入。\n');
         const userText = await this.readUserPrompt();
         for (const { call } of askUserCalls) {
-          resultItems.push(outputItem(call.call_id, {
+          resultItems.push(outputMessage(call.id, {
             ok: true,
             userProvidedInput: Boolean(userText),
           }));
@@ -206,13 +230,13 @@ export class ResponsesAgent {
         userTextToAppend = userText || '';
       }
 
-      pushRoundInput(...resultItems);
+      pushMessages(...resultItems);
       if (userTextToAppend) {
-        pushRoundInput(userMessage(userTextToAppend));
+        pushMessages(roundMessageToCompletionMessage(userMessage(userTextToAppend)));
       }
 
       if (actions >= maxActions) {
-        pushRoundInput(userMessage('已经达到 maxActions。只能调用 finish_round 结束当前轮。'));
+        pushMessages(roundMessageToCompletionMessage(userMessage('已经达到 maxActions。只能调用 finish_round 结束当前轮。')));
       }
     }
   }
