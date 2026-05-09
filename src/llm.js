@@ -46,7 +46,21 @@ export class ResponsesAgent {
   async runRound({ page, initialMessage, maxTurns, maxActions }) {
     let turns = 0;
     let actions = 0;
-    const roundInput = [initialMessage];
+    const roundInput = [];
+    const pushRoundInput = (...arr) => {
+      roundInput.push(...arr)
+      for (let it of arr) {
+        if (it.role === 'user' && Array.isArray(it.content)) {
+          it = {
+            role: 'user',
+            content: it.content.filter(it => it.type === 'input_text')
+          }
+        }
+        console.log(JSON.stringify(it, null, 2))
+        this.logger.write(it)
+      }
+    }
+    pushRoundInput(initialMessage)
 
     while (true) {
       if (turns >= maxTurns) {
@@ -58,27 +72,29 @@ export class ResponsesAgent {
         };
       }
 
-      const params = {
+      const response = await this.client.responses.create({
         model: this.model,
         instructions: this.systemPrompt,
         input: roundInput,
         tools: toolDefinitions,
         truncation: 'auto',
-      };
-
-      const response = await this.client.responses.create(params);
+        reasoning: {
+          effort: 'low'
+        }
+      });
       turns += 1;
-      await this.logger.write({ kind: 'response', response });
-      roundInput.push(...(response.output || []));
+      pushRoundInput(...(response.output || []));
 
       const calls = (response.output || []).filter((item) => item.type === 'function_call');
       if (calls.length === 0) {
-        return {
+        const res = {
           summary: extractText(response) || '模型没有调用工具，结束当前轮。',
           allFinished: false,
           waitType: 'time',
           waitParam: 1000,
         };
+        this.logger.write(res)
+        return res;
       }
 
       const resultItems = [];
@@ -87,7 +103,6 @@ export class ResponsesAgent {
 
       for (const call of calls) {
         const args = parseArguments(call);
-        await this.logger.write({ kind: 'tool_call', name: call.name, call_id: call.call_id, args });
 
         if (args._parseError) {
           resultItems.push(outputItem(call.call_id, { ok: false, error: args }));
@@ -95,27 +110,25 @@ export class ResponsesAgent {
         }
 
         if (call.name === 'finish_round') {
-          resultItems.push(outputItem(call.call_id, { ok: true }));
           return args;
         }
 
-        if (call.name === 'ask_user') {
-          askUserCalls.push({ call, args });
-          continue;
-        }
+        // if (call.name === 'ask_user') {
+        //   askUserCalls.push({ call, args });
+        //   continue;
+        // }
 
-        if (actions >= maxActions || !actionToolNames.has(call.name)) {
-          resultItems.push(outputItem(call.call_id, {
-            ok: false,
-            error: actions >= maxActions ? '达到 maxActions，必须 finish_round。' : `未知工具: ${call.name}`,
-          }));
-          continue;
-        }
+        // if (actions >= maxActions || !actionToolNames.has(call.name)) {
+        //   resultItems.push(outputItem(call.call_id, {
+        //     ok: false,
+        //     error: actions >= maxActions ? '达到 maxActions，必须 finish_round。' : `未知工具: ${call.name}`,
+        //   }));
+        //   continue;
+        // }
 
         const output = await this.executeAction(page, call.name, args);
         actions += 1;
         resultItems.push(outputItem(call.call_id, output));
-        await this.logger.write({ kind: 'tool_result', name: call.name, call_id: call.call_id, output });
       }
 
       if (askUserCalls.length) {
@@ -134,13 +147,13 @@ export class ResponsesAgent {
         userTextToAppend = userText || '';
       }
 
-      roundInput.push(...resultItems);
+      pushRoundInput(...resultItems);
       if (userTextToAppend) {
-        roundInput.push(userMessage(userTextToAppend));
+        pushRoundInput(userMessage(userTextToAppend));
       }
 
       if (actions >= maxActions) {
-        roundInput.push(userMessage('已经达到 maxActions。只能调用 finish_round 结束当前轮。'));
+        pushRoundInput(userMessage('已经达到 maxActions。只能调用 finish_round 结束当前轮。'));
       }
     }
   }

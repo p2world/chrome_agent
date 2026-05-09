@@ -27,7 +27,7 @@ export function buildRoundMessage({ roundNo, state, summaries, screenshotPath, u
 
   const text = [
     `主目标:\n${userGoal || '无额外目标'}`,
-    `当前轮次: ${roundNo}`,
+    // `当前轮次: ${roundNo}`,
     `之前每轮总结:\n${summaryText}`,
     '当前页面:',
     JSON.stringify(state, null, 2),

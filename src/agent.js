@@ -48,7 +48,7 @@ async function main() {
       const logger = new RoundLogger(runDir, roundNo);
       llm.logger = logger;
 
-      await logger.write({ kind: 'round_start', roundNo, state, userGoal, maxTurns, maxActions });
+      // await logger.write({ kind: 'round_start', roundNo, state, userGoal, maxTurns, maxActions });
       const initialMessage = buildRoundMessage({
         roundNo,
         state,
