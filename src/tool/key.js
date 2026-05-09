@@ -1,4 +1,4 @@
-const definition = {
+export const definition = {
   type: 'function',
   name: 'press',
   description: '按下一个键，例如 Enter、Tab、Escape、ArrowDown。',
@@ -13,9 +13,7 @@ const definition = {
   },
 };
 
-async function execute(page, args) {
+export async function execute(page, args) {
   await page.keyboard.press(args.key);
   return { ok: true, key: args.key };
 }
-
-module.exports = { definition, execute };

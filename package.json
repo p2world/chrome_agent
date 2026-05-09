@@ -5,13 +5,14 @@
   "main": "src/agent.js",
   "scripts": {
     "start": "node src/agent.js",
-    "test": "node --check src/agent.js && node --check src/llm.js && node --check src/prompts.js && node --check src/round_manage.js && node --check src/tool/click.js && node --check src/tool/key.js && node --check src/tool/navigate.js && node --check src/tool/type.js"
+    "test": "node --check src/agent.js && node --check src/browser.js && node --check src/config.js && node --check src/llm.js && node --check src/prompt_reader.js && node --check src/prompts.js && node --check src/round_manage.js && node --check src/tool/ask_user.js && node --check src/tool/click.js && node --check src/tool/finish_round.js && node --check src/tool/index.js && node --check src/tool/key.js && node --check src/tool/navigate.js && node --check src/tool/type.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs",
+  "type": "module",
   "dependencies": {
+    "dotenv": "^17.4.2",
     "openai": "^6.37.0",
     "puppeteer-core": "^24.43.0"
   }

@@ -1,5 +1,5 @@
-const fs = require('node:fs/promises');
-const path = require('node:path');
+import fs from 'node:fs/promises';
+import path from 'node:path';
 
 function timestamp() {
   const d = new Date();
@@ -15,13 +15,13 @@ function timestamp() {
   ].join('');
 }
 
-async function makeRunDir(rootDir) {
+export async function makeRunDir(rootDir) {
   const dir = path.join(rootDir, 'log', timestamp());
   await fs.mkdir(dir, { recursive: true });
   return dir;
 }
 
-async function captureState(page, runDir, roundNo) {
+export async function captureState(page, runDir, roundNo) {
   const screenshotPath = path.join(runDir, `${roundNo}.jpeg`);
   await page.screenshot({ path: screenshotPath, type: 'jpeg', quality: 80, fullPage: false });
   const state = await page.evaluate(() => ({
@@ -37,7 +37,7 @@ async function captureState(page, runDir, roundNo) {
   return { state, screenshotPath };
 }
 
-class RoundLogger {
+export class RoundLogger {
   constructor(runDir, roundNo) {
     this.filePath = path.join(runDir, `${roundNo}.jsonl`);
   }
@@ -47,9 +47,3 @@ class RoundLogger {
     await fs.appendFile(this.filePath, line);
   }
 }
-
-module.exports = {
-  RoundLogger,
-  captureState,
-  makeRunDir,
-};

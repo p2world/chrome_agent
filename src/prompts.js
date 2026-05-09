@@ -1,7 +1,10 @@
-const fs = require('node:fs');
-const path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-function readSystemPrompt() {
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+export function readSystemPrompt() {
   return fs.readFileSync(path.join(__dirname, 'system.txt'), 'utf8').trim();
 }
 
@@ -10,14 +13,14 @@ function toDataUrl(filePath) {
   return `data:image/jpeg;base64,${data}`;
 }
 
-function userMessage(text) {
+export function userMessage(text) {
   return {
     role: 'user',
     content: [{ type: 'input_text', text }],
   };
 }
 
-function buildRoundMessage({ roundNo, state, summaries, screenshotPath, userGoal }) {
+export function buildRoundMessage({ roundNo, state, summaries, screenshotPath, userGoal }) {
   const summaryText = summaries.length
     ? summaries.map((item, index) => `${index + 1}. ${item}`).join('\n')
     : '无';
@@ -38,9 +41,3 @@ function buildRoundMessage({ roundNo, state, summaries, screenshotPath, userGoal
     ],
   };
 }
-
-module.exports = {
-  buildRoundMessage,
-  readSystemPrompt,
-  userMessage,
-};

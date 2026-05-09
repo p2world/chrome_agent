@@ -1,54 +1,7 @@
-const OpenAI = require('openai');
+import OpenAI from 'openai';
 
-const clickTool = require('./tool/click');
-const keyTool = require('./tool/key');
-const typeTool = require('./tool/type');
-const { userMessage } = require('./prompts');
-
-const askUserDefinition = {
-  type: 'function',
-  name: 'ask_user',
-  description: '向用户请求帮助或额外指令。调用后本轮暂停，等待用户在 prompt.txt 写入内容并按回车。',
-  strict: true,
-  parameters: {
-    type: 'object',
-    properties: {
-      question: { type: 'string' },
-    },
-    required: ['question'],
-    additionalProperties: false,
-  },
-};
-
-const finishRoundDefinition = {
-  type: 'function',
-  name: 'finish_round',
-  description: '结束当前轮。需要新页面状态、跳转、等待、任务完成或达到限制时调用。',
-  strict: true,
-  parameters: {
-    type: 'object',
-    properties: {
-      summary: { type: 'string' },
-      nextUrl: { type: ['string', 'null'] },
-      waitMs: { type: ['integer', 'null'] },
-      waitSelector: { type: ['string', 'null'] },
-      waitText: { type: ['string', 'null'] },
-      allFinished: { type: 'boolean' },
-    },
-    required: ['summary', 'nextUrl', 'waitMs', 'waitSelector', 'waitText', 'allFinished'],
-    additionalProperties: false,
-  },
-};
-
-const toolDefinitions = [
-  clickTool.definition,
-  typeTool.definition,
-  keyTool.definition,
-  askUserDefinition,
-  finishRoundDefinition,
-];
-
-const actionToolNames = new Set(['click', 'typeText', 'press']);
+import { userMessage } from './prompts.js';
+import { actionToolNames, executeActionTool, toolDefinitions } from './tool/index.js';
 
 function parseArguments(call) {
   if (!call.arguments) return {};
@@ -79,51 +32,52 @@ function extractText(response) {
   return parts.join('\n');
 }
 
-class ResponsesAgent {
+export class ResponsesAgent {
   constructor({ systemPrompt, model, logger, readUserPrompt }) {
-    this.client = new OpenAI();
+    this.client = new OpenAI({
+      baseURL: process.env.OPENAI_API_BASE || undefined,
+    });
     this.systemPrompt = systemPrompt;
     this.model = model || process.env.OPENAI_MODEL || 'gpt-5.4-mini';
     this.logger = logger;
     this.readUserPrompt = readUserPrompt;
-    this.history = [];
   }
 
   async runRound({ page, initialMessage, maxTurns, maxActions }) {
     let turns = 0;
     let actions = 0;
-    let pendingInput = [initialMessage];
-    let previousResponseId = null;
+    const roundInput = [initialMessage];
 
     while (true) {
       if (turns >= maxTurns) {
         return {
           summary: '达到 maxTurns，结束当前轮，等待下一轮继续。',
           allFinished: false,
-          waitMs: 1000,
+          waitType: 'time',
+          waitParam: 1000,
         };
       }
 
       const params = {
         model: this.model,
         instructions: this.systemPrompt,
-        input: pendingInput,
+        input: roundInput,
         tools: toolDefinitions,
         truncation: 'auto',
       };
-      if (previousResponseId) params.previous_response_id = previousResponseId;
 
       const response = await this.client.responses.create(params);
       turns += 1;
-      previousResponseId = response.id;
       await this.logger.write({ kind: 'response', response });
+      roundInput.push(...(response.output || []));
 
       const calls = (response.output || []).filter((item) => item.type === 'function_call');
       if (calls.length === 0) {
         return {
           summary: extractText(response) || '模型没有调用工具，结束当前轮。',
           allFinished: false,
-          waitMs: 1000,
+          waitType: 'time',
+          waitParam: 1000,
         };
       }
 
@@ -170,7 +124,7 @@ class ResponsesAgent {
           .filter(Boolean)
           .join('\n');
         process.stdout.write(questions ? `\n${questions}\n` : '\n等待用户输入。\n');
-        const userText = await this.readUserPrompt({ requireEnter: true });
+        const userText = await this.readUserPrompt();
         for (const { call } of askUserCalls) {
           resultItems.push(outputItem(call.call_id, {
             ok: true,
@@ -180,29 +134,22 @@ class ResponsesAgent {
         userTextToAppend = userText || '';
       }
 
-      pendingInput = resultItems;
+      roundInput.push(...resultItems);
       if (userTextToAppend) {
-        pendingInput.push(userMessage(userTextToAppend));
+        roundInput.push(userMessage(userTextToAppend));
       }
 
       if (actions >= maxActions) {
-        pendingInput.push(userMessage('已经达到 maxActions。只能调用 finish_round 结束当前轮。'));
+        roundInput.push(userMessage('已经达到 maxActions。只能调用 finish_round 结束当前轮。'));
       }
     }
   }
 
   async executeAction(page, name, args) {
     try {
-      if (name === 'click') return await clickTool.execute(page, args);
-      if (name === 'typeText') return await typeTool.execute(page, args);
-      if (name === 'press') return await keyTool.execute(page, args);
-      return { ok: false, error: `未知工具: ${name}` };
+      return await executeActionTool(page, name, args);
     } catch (error) {
       return { ok: false, error: error.message };
     }
   }
 }
-
-module.exports = {
-  ResponsesAgent,
-};
